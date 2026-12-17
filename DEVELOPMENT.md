@@ -12,6 +12,26 @@
 - `propose(view, candidate, held)`는 구독 품질까지 반영한 자료와 후보 여부, 현재 보유 주수를 받는다. `intent`, `target_bps`, `reason`을 돌려준다. `keep`과 `missing`의 목표는 모두 `None`이며 `target`만 정수 목표를 가진다. 1,000bp는 진입·증액, 0bp는 명시적 청산을 뜻한다.
 - 직전 두 봉이 같은 종목의 KRX 확정 5분봉이어야 한다. 판단 시각 이후에야 이용 가능한 자료와 불연속 봉은 제외한다. 계좌 전체 위험 차단과 구독 한도는 상위 앱에서 확인한다. 후보 선정과 제안은 뉴스, 미래 체결가, 다음 계좌 상태를 읽지 않는다.
 
+## 3단계 후보와 조율 계약
+
+[selection.py](selection.py)는 HTTP, 저장소, 주문 함수에 의존하지 않는다. 상위 앱이 인증과 모델 등록, 원자료 수집, 처리 시간 측정, 활성·비교 모델의 분리와 레시피 적용 이력을 맡는다. 시각은 초 단위 한국 시간으로 고정한다. 예시 값은 `2026-12-17T10:00:00+09:00`이다.
+
+1. `normalize(event, recipe, raw, at, *, available=None, error=None)`로 공급자 응답을 정규화한다. 사건의 종목과 출처, 분석 입력 기준 시각과 설정을 신호에 묶는다. `available`은 결과를 이용할 수 있게 된 시각이며 생략하면 `at`과 같다.
+2. `eligible(signal, now)`로 후보가 발표됐고 현재도 유효한지 다시 확인한다. 유효 구간은 결과 이용 시각 이상, 입력 기준 시각에 후보 유효 기간을 더한 시각 미만이다. 방향 점수가 먼저 만료될 수 있다.
+3. `review(signal, proposal, trade, now, *, mode="sequential", weight=30, within_limits=True)`로 매매 제안을 심사한다. 결과는 `passed`, 가중 점수 `score`, 사유 `reason`이다. 통과한 원래 제안의 목표를 상위 앱이 다음 위험 검사로 전달한다. 실제 미보유 매도, 한도와 주문 가능 현금 검사는 매매 모듈에서 수행한다.
+
+| 입력 | 필드와 주의점 |
+|---|---|
+| 사건 | `event_id`, 6자리 `symbol`, `kind`, `source`, `occurred`, `collected`, `available`. 사건 발생 ≤ 수집 ≤ 자료 이용 가능 ≤ 분석 기준 시각 ≤ 결과 이용 가능 순서를 지킨다. |
+| 레시피 | `provider`는 `openai` 또는 `anthropic`. 등록된 `model`, 양의 정수 `version`, `prompt_id`, `calibration_id`와 초 단위 양의 정수 `horizon_seconds`, `ttl_seconds`, `candidate_ttl_seconds`를 고정한다. |
+| 응답 본문 | `{"eligible":true,"score":-0.8,"reason":"가상 사건"}`과 같은 JSON 문자열이다. 최대 4,096자이며 불리언, −1에서 +1 사이의 유한한 수, 비어 있지 않은 한 줄 설명을 받는다. 중복 키, 추가 필드, 문자열 점수, 소수점 이하 10자리 초과를 거부한다. 요청 실패 시 `error`에 `timeout` 또는 `format` 등을 넘긴다. |
+| 매매 제안 | `intent`는 `keep`, `missing` 또는 `target`이다. `target`일 때만 정수 `target_bps` 0~10,000을 허용한다. |
+| 매매 방향 | `symbol`, `as_of`, `available_at`, `expires_at`, `horizon_seconds`, `calibration_id`, `score`. 가중 심사는 유효한 양수 매매 방향이 있어야 한다. 두 방향을 혼합할 때 종목·기준 시각·예측 구간·보정 기준이 모두 같아야 한다. |
+
+시계와 입력 오류, 유효 기간이 끝난 뒤 도착한 응답, 형식 오류와 시간 초과는 `status="abstain"`, `eligible=false`, `score=null`로 처리한다. 오류 원문은 포함하지 않는다. 운영 응답이 실패하면 비교 결과를 대신 사용하지 않는다.
+
+순차 판단은 유효한 후보 자격과 매매 제안으로 진입을 심사한다. 가중 조율은 `mode="weighted"`로 지정한다. 선정 비중 `weight`는 0~100의 정수다. 0%에서는 선정 점수를 생략할 수 있어도 후보 자격은 필요하다. 1~100%에서는 방향 신호의 유효 기한과 예측 종료 중 빠른 시각 전에만 혼합한다. 점수에 10¹⁰을 곱한 정수로 가중합과 +0.20의 경계를 비교한다. 위험 검사 결과 `within_limits`가 참이 아니면 목표 0을 포함한 모든 전달을 보류한다.
+
 ## 모의 분석기 예제
 
 독립 예제에서는 고정 사건과 두 분석기로 후보 자격과 방향 신호를 점검한다.
