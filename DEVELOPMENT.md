@@ -16,7 +16,7 @@
 [run.py](run.py)의 `demo() -> dict`는 고정 레시피로 [demo.py](demo.py)의 `sample_timeline()`을 실행한다. 반환값의 `summary`는 한 줄 설명, `result`는 `candidates`, `signal`, `replay`를 가진 JSON 객체다. 이 함수는 표준 입출력, 파일, 시스템 시계, 네트워크를 사용하지 않는다. 통합 저장소 루트에서 다음 명령으로 호출할 수 있다.
 
 ```powershell
-python -B -c "from modules.investment.run import demo; print(demo()['result']['signal']['status'])"
+python -B -c "from argos_modules import load; print(load('investment.run').demo()['result']['signal']['status'])"
 ```
 
 ## 변경 절차
