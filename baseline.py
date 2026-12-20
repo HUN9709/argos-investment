@@ -61,6 +61,8 @@ def _pair(view, symbol=None):
     if not isinstance(bars, (list, tuple)) or len(bars) < 2:
         return None
     pair = bars[-2:]
+    rolling = (view.get("data_version") == "argos.regular_tape.v1"
+               and type(view.get("interval_minutes")) is int and view["interval_minutes"] == 1)
     times = []
     for bar in pair:
         if (not isinstance(bar, dict) or bar.get("kind") != "bar"
@@ -76,7 +78,7 @@ def _pair(view, symbol=None):
             end = _time(bar.get("occurred"))
         except (ValueError, TypeError):
             return None
-        if (end.minute % 5 or end.second or end.microsecond
+        if ((not rolling and end.minute % 5) or end.second or end.microsecond
                 or end.date().isoformat() != bar.get("day")):
             return None
         times.append(end)
@@ -86,7 +88,7 @@ def _pair(view, symbol=None):
     try:
         cutoff = _time(view.get("input_cutoff", at))
         seq = view.get("cutoff_seq")
-        if (_time(at) != times[1] or not times[1] <= cutoff < times[1]+timedelta(minutes=5)
+        if (_time(at) != times[1] or not times[1] <= cutoff < times[1]+timedelta(minutes=1 if rolling else 5)
                 or seq is not None and (type(seq) is not int or seq < 0)):
             return None
     except (ValueError, OverflowError, TypeError):

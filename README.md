@@ -1,5 +1,9 @@
 # ARGOS · argos-investment · 투자 모듈 · 종목 선정과 방향 신호
 
+## J · 정규장 후보 선정
+
+[가격·거래량 규칙](baseline.py)은 정규장 연구에서 1·5·15·30분마다 최근 확정 5분봉 두 개를 비교한다. `data_version="argos.regular_tape.v1"`과 `interval_minutes=1`이 함께 지정되면 09시 16분처럼 5분 경계 사이에서도 직전 두 구간을 비교한다. 이때 마감 시각은 09시 11분과 09시 16분이며, 다음 판단 시각인 09시 17분에 도착한 자료는 반영하지 않는다. `python -B -m unittest test_regular_baseline -v`로 [마감과 후보 판정](test_regular_baseline.py)을 시험한다.
+
 ## 5.2.3 장중 검증과 5.3.1 무주문 관찰
 
 이 폴더에서 `python -B -m unittest test_observation -v`를 실행하면 합성 시세로 [판단과 재생](observation.py)을 시험한다. 실제 증권사 연결은 사용하지 않는다.
