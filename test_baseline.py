@@ -18,7 +18,66 @@ def view(symbol=A, close=101, volume=120):
     ])
 
 
+def timed_view():
+    item = dict(view(), symbol=A, at="2026-12-17T10:00:00+09:00",
+                input_cutoff="2026-12-17T10:00:01.500000+09:00")
+    for bar in item["bars"]:
+        bar.update(collected=bar["occurred"], available=bar["occurred"])
+    item["bars"][-1].update(collected="2026-12-17T10:00:01+09:00",
+                            available="2026-12-17T10:00:01.5+09:00")
+    return item
+
+
 class BaselineTests(unittest.TestCase):
+    def test_wait_changes_admission_without_moving_the_close(self):
+        item = timed_view()
+        self.assertEqual(rank({A:item}), [A])
+        self.assertEqual(propose(item, True, 0)["target_bps"], 1000)
+        for cutoff in (item["at"], "2026-12-17T10:00:01.499999+09:00",
+                       "2026-12-17T10:05:00+09:00", "2026-12-17T10:00:02.0000001+09:00"):
+            with self.subTest(cutoff=cutoff):
+                invalid = dict(item, input_cutoff=cutoff)
+                self.assertEqual(rank({A:invalid}), [])
+                self.assertEqual(propose(invalid, True, 1)["intent"], "missing")
+        self.assertEqual(rank({A:dict(item, at=item["input_cutoff"])}), [])
+
+    def test_tied_cutoff_requires_proven_sequence(self):
+        item = dict(timed_view(), cutoff_seq=7)
+        bar = item["bars"][-1]
+        self.assertEqual(rank({A:item}), [])
+        for seq in (6, 7, 8, True, -1, "7"):
+            with self.subTest(seq=seq):
+                bar["ingest_seq"] = seq
+                accepted = type(seq) is int and 0 <= seq <= 7
+                self.assertEqual(rank({A:item}), [A] if accepted else [])
+                self.assertEqual(propose(item, True, 0)["target_bps"], 1000 if accepted else None)
+        del bar["ingest_seq"]
+        bar["available"] = "2026-12-17T10:00:01.499999+09:00"
+        self.assertEqual(rank({A:item}), [A])
+        for seq in (True, -1, "7"):
+            self.assertEqual(rank({A:dict(item, cutoff_seq=seq)}), [])
+
+    def test_explicit_clock_requires_receipt_evidence_for_both_bars(self):
+        for position in (0, 1):
+            for fields in (("collected",), ("available",), ("collected","available")):
+                with self.subTest(position=position, fields=fields):
+                    item = timed_view()
+                    for field in fields:
+                        del item["bars"][position][field]
+                    self.assertEqual(rank({A:item}), [])
+                    self.assertEqual(propose(item, True, 1)["intent"], "missing")
+        self.assertEqual(rank({A:dict(view(), cutoff_seq=1)}), [])
+        for seq in (True, None, -1, "7"):
+            item = timed_view()
+            item["bars"][0]["ingest_seq"] = seq
+            self.assertEqual(rank({A:item}), [])
+
+    def test_bar_close_uses_instant_comparison_without_truncation(self):
+        item = timed_view()
+        for fraction in (".000", ".000000", ".000001", ".0000001"):
+            item["bars"][-1]["occurred"] = f"2026-12-17T10:00:00{fraction}+09:00"
+            self.assertEqual(rank({A:item}), [A] if fraction in (".000", ".000000") else [])
+
     def test_value_then_relative_then_symbol_ignores_input_order(self):
         views = {A: view(A, 110, 120), B: view(B, 120, 110), C: view(C, 101, 140)}
         self.assertEqual(rank(views), [C, B])

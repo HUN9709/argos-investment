@@ -1,11 +1,53 @@
 """Point-in-time price and volume baseline. Inputs are closed five-minute bars."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 from fractions import Fraction
 import re
+
+if __package__:
+    from .selection import _time
+else:
+    from selection import _time
 
 
 TARGET_BPS = 1_000
 EXIT_BPS = 200
+INTENT_V2 = "intent.v2"
+
+
+def intent_v2(proposal):
+    """Adapt a strategy proposal, leaving quantity, direction and limits to the ledger."""
+    if (not isinstance(proposal, dict)
+            or not proposal.keys() <= {"intent", "target_bps", "reason", "contract", "original_intent"}):
+        raise ValueError("매매 의도 필드를 확인하세요.")
+    action, weight, reason = (proposal.get(k) for k in ("intent", "target_bps", "reason"))
+    if not isinstance(reason, str) or not reason.strip() or not reason.isprintable():
+        raise ValueError("판단 사유를 확인하세요.")
+    original = proposal.get("original_intent", action)
+    legacy = action in ("target", "keep", "missing")
+    if legacy:
+        if proposal.get("contract", "intent.v1") != "intent.v1" or action != original:
+            raise ValueError("이전 매매 의도의 버전과 원본을 확인하세요.")
+        if action == "target":
+            if type(weight) is not int or not 0 <= weight <= 10_000:
+                raise ValueError("이전 목표 비중을 확인하세요.")
+            if weight == 0:
+                action, weight = "EXIT", None
+            else:
+                action = "INCREASE_TO"
+        else:
+            action = "KEEP" if action == "keep" else "ABSTAIN"
+    elif proposal.get("contract", INTENT_V2) != INTENT_V2:
+        raise ValueError("지원하지 않는 매매 의도 버전입니다.")
+    if action in ("INCREASE_TO", "REDUCE_TO", "REBALANCE_TO"):
+        if type(weight) is not int or not 1 <= weight <= 10_000:
+            raise ValueError("목표 비중은 1~10,000bp의 정수여야 합니다. 청산은 EXIT를 사용하세요.")
+    elif action not in ("KEEP", "EXIT", "ABSTAIN") or weight is not None:
+        raise ValueError("매매 의도와 목표 비중 조합을 확인하세요.")
+    sources = {"KEEP":"keep", "ABSTAIN":"missing", "INCREASE_TO":"target", "EXIT":"target"}
+    if original != action and (action not in sources or original != sources[action]):
+        raise ValueError("원래 제안과 현재 매매 의도가 일치하지 않습니다.")
+    return dict(contract=INTENT_V2, original_intent=original, intent=action,
+                target_bps=weight, reason=reason)
 
 
 def _pair(view, symbol=None):
@@ -31,26 +73,40 @@ def _pair(view, symbol=None):
             return None
         symbol = bar["symbol"]
         try:
-            end = datetime.fromisoformat(bar.get("occurred"))
+            end = _time(bar.get("occurred"))
         except (ValueError, TypeError):
             return None
-        if (end.utcoffset() != timedelta(hours=9) or end.minute % 5 or end.second
-                or end.microsecond or end.date().isoformat() != bar.get("day")):
+        if (end.minute % 5 or end.second or end.microsecond
+                or end.date().isoformat() != bar.get("day")):
             return None
         times.append(end)
     if pair[0]["day"] != pair[1]["day"] or times[1] - times[0] != timedelta(minutes=5):
         return None
     at = view.get("at", pair[1]["occurred"])
-    if pair[1]["occurred"] != at:
+    try:
+        cutoff = _time(view.get("input_cutoff", at))
+        seq = view.get("cutoff_seq")
+        if (_time(at) != times[1] or not times[1] <= cutoff < times[1]+timedelta(minutes=5)
+                or seq is not None and (type(seq) is not int or seq < 0)):
+            return None
+    except (ValueError, OverflowError, TypeError):
         return None
-    for bar in pair:
-        # Upstream resolves revisions. Reject late records if a view was assembled by hand.
-        if "collected" in bar or "available" in bar:
-            try:
-                if not bar["occurred"] <= bar["collected"] <= bar["available"] <= at:
-                    return None
-            except (KeyError, TypeError):
+    timed = "input_cutoff" in view or "cutoff_seq" in view
+    for bar, end in zip(pair, times):
+        # Legacy untimed examples contain only prices. New views need receipt evidence.
+        if not timed and not any(k in bar for k in ("collected", "available", "ingest_seq")):
+            continue
+        try:
+            available = _time(bar["available"])
+            if not end <= _time(bar["collected"]) <= available <= cutoff:
                 return None
+        except (KeyError, TypeError, ValueError):
+            return None
+        received = bar.get("ingest_seq")
+        if "ingest_seq" in bar and (type(received) is not int or received < 0):
+            return None
+        if seq is not None and available == cutoff and (received is None or received > seq):
+            return None
     return pair
 
 

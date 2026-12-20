@@ -27,6 +27,25 @@ def result(raw=RAW, **kwargs):
 
 
 class Normalization(unittest.TestCase):
+    def test_only_visible_from_actual_fractional_receipt_until_expiry(self):
+        at = "2026-12-17T10:00:00.96+09:00"
+        signal = result(available=at)
+        self.assertEqual(signal["available_at"], at)
+        self.assertFalse(eligible(signal, instant()))
+        self.assertFalse(eligible(signal, instant(.959999)))
+        self.assertTrue(eligible(signal, instant(.96)))
+        self.assertTrue(eligible(signal, instant(599.999999)))
+        self.assertFalse(eligible(signal, instant(600)))
+        self.assertEqual(result(available=instant(299.999999))["status"], "ok")
+        self.assertEqual(result(available=instant(300))["status"], "abstain")
+
+    def test_fractional_timestamps_cannot_hide_future_evidence(self):
+        for invalid in (instant(.000001), "2026-12-17T10:00:00.0000001+09:00",
+                        "2026-12-17T10:00:00.+09:00", "2026-12-17T01:00:00.25Z"):
+            with self.subTest(invalid=invalid):
+                signal = normalize(dict(EVENT, available=invalid), RECIPE, RAW, instant())
+                self.assertEqual(signal["status"], "abstain")
+
     def test_common_contract_for_both_providers(self):
         for provider, model in (("openai", "gpt-demo"), ("anthropic", "claude-demo")):
             recipe = dict(RECIPE, provider=provider, model=model, private="do-not-copy")
@@ -110,6 +129,15 @@ class Review(unittest.TestCase):
     def weighted(self, weight, *, signal=None, proposal=BUY, trade=TRADE, now=instant(), **kwargs):
         return review(signal if signal is not None else result(), proposal, trade, now,
                       mode="weighted", weight=weight, **kwargs)
+
+    def test_weighted_compares_actual_instants_to_the_microsecond(self):
+        at = "2026-12-17T10:00:00.96+09:00"
+        signal = normalize(EVENT, RECIPE, RAW, at)
+        trade = dict(TRADE, as_of=instant(.96), available_at=instant(1))
+        self.assertTrue(self.weighted(20, signal=signal, trade=trade, now=instant(1))["passed"])
+        shifted = dict(trade, as_of=instant(.960001))
+        self.assertFalse(self.weighted(20, signal=signal, trade=shifted, now=instant(1))["passed"])
+        self.assertTrue(review(signal, BUY, shifted, instant(1))["passed"])
 
     def test_fixed_comparison_and_no_target_change(self):
         proposal = dict(BUY)

@@ -11,12 +11,10 @@ _CLOCK_ERROR = (TypeError, ValueError, KeyError, OverflowError)
 
 
 def _time(value):
-    if not isinstance(value, str) or len(value) != 25 or not value.endswith("+09:00"):
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?\+09:00", value):
         raise ValueError
-    stamp = datetime.fromisoformat(value)
-    if stamp.isoformat() != value:
-        raise ValueError
-    return stamp
+    return datetime.fromisoformat(value)
 
 
 def _duration(seconds):
@@ -140,8 +138,8 @@ def _trade_current(trade, now):
 
 def _aligned(signal, trade, now):
     try:
-        if (not _text(signal["calibration_id"]) or any(
-                signal[k] != trade[k] for k in ("symbol", "as_of", "horizon_seconds", "calibration_id"))):
+        if (not _text(signal["calibration_id"]) or _time(signal["as_of"]) != _time(trade["as_of"])
+                or any(signal[k] != trade[k] for k in ("symbol", "horizon_seconds", "calibration_id"))):
             return False
         start = _time(signal["as_of"])
         end = start + _duration(signal["horizon_seconds"])
