@@ -1,5 +1,17 @@
 # ARGOS · argos-investment · 투자 모듈 · 종목 선정과 방향 신호
 
+## 5.7.9~5.7.13 · 체결과 호가 연구
+
+[microstructure.run](microstructure.py)은 한 종목의 수신 자료를 순서대로 재생해 호가 지표, 완성 봉, 가상 손익, 레시피별 선정·검증 결과를 돌려준다. 주문과 계좌 접근은 지원하지 않는다. [입력과 계산 규칙](DEVELOPMENT.md), [회귀 시험](SCENARIOS.md)을 참고한다.
+
+```python
+from microstructure import demo, run
+result = run(demo(), {"bar": "second", "size": 5, "decision_s": 5})
+print(result["summary"]["profit"], result["best"], result["reason"])
+```
+
+[합성 예시](micro_demo.py)는 5거래일에 걸쳐 하루 9분씩 상승·하락 구간을 반복한다. 표본 기간, 가정한 비용과 잔량을 바꾸면 결과도 달라진다. 실제 전략의 수익 추정치로 사용할 수 없다.
+
 ## J · 정규장 후보 선정
 
 [가격·거래량 규칙](baseline.py)은 정규장 연구에서 1·5·15·30분마다 최근 확정 5분봉 두 개를 비교한다. `data_version="argos.regular_tape.v1"`과 `interval_minutes=1`이 함께 지정되면 09시 16분처럼 5분 경계 사이에서도 직전 두 구간을 비교한다. 이때 마감 시각은 09시 11분과 09시 16분이며, 다음 판단 시각인 09시 17분에 도착한 자료는 반영하지 않는다. `python -B -m unittest test_regular_baseline -v`로 [마감과 후보 판정](test_regular_baseline.py)을 시험한다.
