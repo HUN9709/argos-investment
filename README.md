@@ -1,5 +1,11 @@
 # ARGOS · argos-investment · 투자 모듈 · 종목 선정과 방향 신호
 
+## Python 환경
+
+[기준 버전](.python-version)은 Windows x64 CPython 3.13.9이며 [지원 범위](pyproject.toml)는 3.11~3.13이다. 저장소 루트에서 PowerShell 7으로 `.\setup.ps1`을 실행하면 [기본 의존성](requirements.txt)을 새 `.venv`에 설치하고 검사한다. 다른 인터프리터는 `-PythonExe D:\Python313\python.exe`로 지정한다. 기존 경로는 변경하지 않는다. 별도 경로는 `-Environment D:\venvs\argos-investment`, 오프라인 휠 폴더는 `-Wheelhouse D:\wheels`로 선택한다.
+
+스크립트를 실행할 수 없다면 `py -3.13 -m venv .venv` 후 `.\.venv\Scripts\python.exe -m pip install -r requirements.txt`를 실행한다. 아래 예시의 `python` 자리에 가상환경의 `.\.venv\Scripts\python.exe`를 사용한다.
+
 ## 5.7.9~5.7.13 · 체결과 호가 연구
 
 [microstructure.run](microstructure.py)은 한 종목의 수신 자료를 순서대로 재생해 호가 지표, 완성 봉, 가상 손익, 레시피별 선정·검증 결과를 돌려준다. 주문과 계좌 접근은 지원하지 않는다. [입력과 계산 규칙](DEVELOPMENT.md), [회귀 시험](SCENARIOS.md)을 참고한다.
@@ -63,7 +69,7 @@ python -B -m unittest test_selection -v
 
 같은 뉴스 입력을 두 가지 형식의 모의 응답으로 처리한다. 종목 선정 모듈과 신호 소비자 코드를 그대로 두고 JSON 레시피로 어댑터를 바꾼다. 예제의 모델 이름, 응답 형식, 점수는 모두 임의로 정했다. 실제 서비스 호출, API 키, 주문, 외부 패키지는 사용하지 않는다.
 
-이 저장소의 루트에서 Python 3.8 이상으로 실행한다. 통합 프로젝트에서는 `modules/argos-investment`가 이 위치다. 다른 모듈이나 입력 파일을 준비할 필요가 없다.
+이 저장소의 루트에서 [위에서 준비한 Python](#python-환경)으로 실행한다. 통합 프로젝트에서는 `modules/argos-investment`가 이 위치다. 다른 모듈이나 입력 파일을 준비할 필요가 없다.
 
 ```powershell
 python -B run.py
